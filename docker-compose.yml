@@ -1,0 +1,175 @@
+name: opspilot
+
+services:
+  shop-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: shop
+      POSTGRES_DB: shop
+    volumes:
+      - shop-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shop -d shop"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7.4-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # ShopLite reaches Postgres and Redis only through Toxiproxy, so faults can be injected.
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:2.12.0
+    command: ["-host=0.0.0.0", "-config=/config/toxiproxy.json"]
+    volumes:
+      - ./shoplite/toxiproxy.json:/config/toxiproxy.json:ro
+    ports:
+      # Published on this computer only, for debugging and chaos scripts.
+      - "127.0.0.1:8474:8474"
+      - "127.0.0.1:${SHOP_DB_HOST_PORT:-15433}:5433"
+      - "127.0.0.1:${REDIS_HOST_PORT:-16380}:6380"
+    healthcheck:
+      test: ["CMD", "/toxiproxy-cli", "list"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      shop-db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # Creates the tables and adds the sample products, then exits. Safe to run again.
+  db-migrate:
+    build: ./shoplite/db
+    image: shoplite-db
+    environment:
+      SHOP_DB_URL: ${SHOP_DB_URL:-postgresql://shop:shop@toxiproxy:5433/shop}
+    depends_on:
+      toxiproxy:
+        condition: service_healthy
+
+  payments:
+    # PAYMENTS_VERSION=v2 builds and runs the deliberately bad release of the "bad deploy" fault.
+    build:
+      context: ./shoplite/payments
+      args:
+        APP_VERSION: ${PAYMENTS_VERSION:-v1}
+    image: shoplite-payments:${PAYMENTS_VERSION:-v1}
+    environment:
+      PORT: 4002
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      REDIS_URL: ${REDIS_URL:-redis://toxiproxy:6380}
+      REDIS_TIMEOUT_MS: ${REDIS_TIMEOUT_MS:-3000}
+    depends_on:
+      toxiproxy:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4002/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    restart: unless-stopped
+
+  orders:
+    build: ./shoplite/orders
+    image: shoplite-orders
+    environment:
+      PORT: 4001
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      SHOP_DB_URL: ${SHOP_DB_URL:-postgresql://shop:shop@toxiproxy:5433/shop}
+      PAYMENTS_URL: http://payments:4002
+      # Fault switches, off by default. Changing one means recreating this container.
+      DB_POOL_MAX: ${DB_POOL_MAX:-20}
+      SLOW_QUERY_ENABLED: ${SLOW_QUERY_ENABLED:-false}
+      DB_WORK_MS: ${DB_WORK_MS:-150}
+      SLOW_QUERY_MS: ${SLOW_QUERY_MS:-600}
+    depends_on:
+      toxiproxy:
+        condition: service_healthy
+      db-migrate:
+        condition: service_completed_successfully
+      payments:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4001/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    restart: unless-stopped
+
+  gateway:
+    build: ./shoplite/gateway
+    image: shoplite-gateway
+    environment:
+      PORT: 4000
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      ORDERS_URL: http://orders:4001
+      SHOP_DB_URL: ${SHOP_DB_URL:-postgresql://shop:shop@toxiproxy:5433/shop}
+      # Sign-in settings come from .env (see .env.example). Without them nobody can sign in.
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URL: ${GOOGLE_REDIRECT_URL:-http://localhost:3000/api/auth/google/callback}
+      SESSION_SECRET: ${SESSION_SECRET:-}
+      # Lets a load test sign in with a token. Off by default; see shoplite/README.md.
+      LOAD_TEST_ENABLED: ${LOAD_TEST_ENABLED:-false}
+      LOAD_TEST_TOKEN: ${LOAD_TEST_TOKEN:-}
+    ports:
+      - "127.0.0.1:${GATEWAY_HOST_PORT:-4000}:4000"
+    depends_on:
+      toxiproxy:
+        condition: service_healthy
+      db-migrate:
+        condition: service_completed_successfully
+      orders:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    restart: unless-stopped
+
+  web:
+    build: ./shoplite/web
+    image: shoplite-web
+    environment:
+      GATEWAY_URL: http://gateway:4000
+    ports:
+      - "127.0.0.1:${WEB_HOST_PORT:-3000}:3000"
+    depends_on:
+      gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 5s
+    restart: unless-stopped
+
+  # The load script. `docker compose up` does not start it: use `docker compose run --rm k6`.
+  # It has no depends_on on purpose, because that could recreate a service and switch a fault off.
+  k6:
+    image: grafana/k6:2.4.0
+    profiles: ["load"]
+    command: ["run", "/scripts/checkout.js"]
+    environment:
+      GATEWAY_URL: http://gateway:4000
+      LOAD_TEST_TOKEN: ${LOAD_TEST_TOKEN:-}
+      LOAD_RATE: ${LOAD_RATE:-20}
+      LOAD_DURATION: ${LOAD_DURATION:-10m}
+    volumes:
+      - ./shoplite/k6:/scripts:ro
+
+volumes:
+  shop-db-data:

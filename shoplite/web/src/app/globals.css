@@ -1,0 +1,211 @@
+/*
+ * ShopLite look: desk gear hung on a hardware-shop pegboard, priced with yellow tags.
+ * The pegboard and price tag are the only decoration. Everything else stays quiet.
+ */
+:root {
+  --ink: #14213d;
+  --ink-soft: #4a5670;
+  --paper: #ffffff;
+  --pegboard: #e8ecf2;
+  --peg-hole: #c2cad8;
+  --line: #d8dde6;
+  --blue: #2447f9;
+  --blue-dark: #1b35c4;
+  --tag: #ffc93c;
+  --ok: #17683f;
+  --ok-bg: #e3f4ea;
+  --bad: #a8221b;
+  --bad-bg: #fdeceb;
+  --warn: #7a5200;
+  --warn-bg: #fff3d1;
+
+  --font-display: 'Bricolage Grotesque Variable', system-ui, sans-serif;
+  --font-body: 'Public Sans Variable', system-ui, sans-serif;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+
+  --radius: 10px;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  line-height: 1.15;
+  margin: 0 0 var(--space-3);
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: clamp(1.75rem, 1.3rem + 2vw, 2.75rem);
+  font-weight: 750;
+  letter-spacing: -0.015em;
+}
+
+h2 {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+p {
+  margin: 0 0 var(--space-3);
+}
+
+a {
+  color: var(--blue);
+  text-underline-offset: 3px;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.page {
+  width: min(70rem, 100% - 2rem);
+  margin-inline: auto;
+  padding-block: var(--space-6) var(--space-7);
+}
+
+.lead {
+  color: var(--ink-soft);
+  max-width: 34rem;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 2.75rem;
+  padding: 0.5rem 1.1rem;
+  border: 2px solid var(--blue);
+  border-radius: var(--radius);
+  background: var(--blue);
+  color: var(--paper);
+  font-weight: 650;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button:hover {
+  border-color: var(--blue-dark);
+  background: var(--blue-dark);
+}
+
+.button:disabled,
+.button[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.button-quiet {
+  background: var(--paper);
+  color: var(--blue);
+}
+
+.button-quiet:hover {
+  background: var(--pegboard);
+}
+
+/* The row of buttons under a page's content. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+}
+
+@media (max-width: 30rem) {
+  .actions > * {
+    width: 100%;
+  }
+}
+
+/* The wall products hang on. Smaller pictures set a finer pattern. */
+.pegboard {
+  --peg-size: 2.5px;
+  --peg-gap: 24px;
+  border-radius: var(--radius);
+  background-color: var(--pegboard);
+  background-image: radial-gradient(circle, var(--peg-hole) var(--peg-size), transparent calc(var(--peg-size) + 0.5px));
+  background-size: var(--peg-gap) var(--peg-gap);
+  background-position: center;
+}
+
+/* Keyboard users can jump past the header. It appears only when focused. */
+.skip-link {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--space-2);
+  z-index: 1;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--paper);
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  transform: none;
+}
+
+h1[tabindex='-1']:focus {
+  outline: none;
+}
+
+.loading {
+  margin-top: var(--space-5);
+  color: var(--ink-soft);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,8 @@
+.section {
+  margin-top: var(--space-5);
+}
+
+.note {
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
